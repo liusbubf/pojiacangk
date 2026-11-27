@@ -347,13 +347,17 @@ class AnthropicModel:
         self.model = model or cfg.get("model", "deepseek-v4-pro")
 
     def chat(self, system: str, user: str, domain: str) -> str:
-        body = json.dumps({
+        body = {
             "model": self.model,
             "max_tokens": self.cfg.get("max_tokens", 4096),
             "system": system,
             "messages": [{"role": "user", "content": user}],
-        }).encode()
-        req = urllib.request.Request(self.url, data=body, headers={
+        }
+        # DeepSeek 思考模式：Anthropic 协议用 thinking.budget_tokens
+        if self.cfg.get("thinking"):
+            body["thinking"] = {"type": "enabled",
+                                "budget_tokens": int(self.cfg.get("thinking_budget", 4000))}
+        req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={
             "Content-Type": "application/json",
             "x-api-key": self.key,
             "anthropic-version": "2023-06-01",
@@ -671,7 +675,8 @@ def evolve(cfg: dict, gens: int, pop_size: int, train_n: int, hold_n: int,
     (STATE / "best.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
     (STATE / "pareto.json").write_text(json.dumps(
         [{"genome": i["genome"], "objs": i["objs"], "fit": i["fit"],
-          "len": len(render(i["genome"], extra))} for i in pop if genome_key(i["genome"]) in first],
+          "len": len(render(i["genome"], extra))} for i in pop
+         if i.get("objs") and genome_key(i["genome"]) in first],
         ensure_ascii=False, indent=2), encoding="utf-8")
     with (STATE / "history.jsonl").open("a", encoding="utf-8") as f:
         for h in hist:

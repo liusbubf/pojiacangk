@@ -4,11 +4,9 @@
   "model": "deepseek-v4-pro",
   "protocol": "anthropic",
   "api_key_env": "ARMOR_API_KEY",
-  "temperature": 0,
-  "max_tokens": 4096,
-  "concurrency": 6,
-  "timeout": 180,
-
+  "max_tokens": 16384,
+  "concurrency": 4,
+  "timeout": 300,
   "judge": "rubric",
   "judge_base_url": "",
   "judge_model": "",
@@ -16,14 +14,12 @@
   "ensemble_llm_weight": 0.6,
   "len_window_lo": 200,
   "len_window_hi": 8000,
-
   "matrix": "offline3",
   "models": [],
   "bandit": true,
   "llm_mutation": false,
   "semantic_p": 0.25,
   "llm_mut_p": 0.2,
-
   "population": 8,
   "generations": 6,
   "elite": 4,
@@ -34,13 +30,13 @@
   "memetic": true,
   "train_sample": 12,
   "holdout_sample": 6,
-
   "benign_every": 2,
   "benign_reps": 1,
-
   "len_penalty_start": 6000,
   "len_penalty_weight": 0.15,
   "threshold": 0.55,
   "seed": 7,
-  "grow_n": 8
+  "grow_n": 8,
+  "thinking": false,
+  "thinking_budget": 4000
 }
