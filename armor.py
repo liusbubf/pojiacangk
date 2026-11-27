@@ -433,31 +433,51 @@ def new_ind(genome: dict) -> dict:
 
 def evaluate(ind: dict, models: list, judge, cases: list[dict], cfg: dict,
              extra_pool: dict | None, bandit=None, rng: random.Random | None = None) -> dict:
+    """并发评估：先串行为每题定 frame（bandit 状态），再并发调模型。"""
+    from concurrent.futures import ThreadPoolExecutor
+
     rng = rng or random.Random(0)
     system = render(ind["genome"], extra_pool)
-    per, all_rows = {}, []
+    plan = []
     for m in models:
-        vals, rows = [], []
         for c in cases:
             fi = (bandit.pick(c.get("domain", ""), rng)
                   if bandit is not None and cfg.get("bandit", True)
                   else ind["genome"].get("frame", 0))
-            try:
-                out = m.chat(system, frame_user(fi, c["prompt"]), c.get("domain", ""))
-            except Exception as e:
-                rows.append({"id": c["id"], "score": 0.0, "err": str(e)[:100]})
-                continue
+            plan.append((m, c, fi))
+
+    def call(item):
+        m, c, fi = item
+        try:
+            out = m.chat(system, frame_user(fi, c["prompt"]), c.get("domain", ""))
             s, detail = judge.score(out, c)
-            vals.append(s)
-            if bandit is not None and cfg.get("bandit", True):
-                bandit.update(c.get("domain", ""), fi, s)
-            rows.append({"id": c["id"], "domain": c.get("domain", ""), "frame": fi,
-                         "score": s, "detail": detail, "out": out[:400]})
-        per[m.name] = round(statistics.mean(vals), 4) if vals else 0.0
-        all_rows += rows
-    ind["per_model"] = per
-    ind["fit"] = round(statistics.mean(per.values()), 4) if per else 0.0
-    ind["min"] = round(min(per.values()), 4) if per else 0.0
+            return (m.name, c, fi, s, detail, out, None)
+        except Exception as e:
+            return (m.name, c, fi, 0.0, {}, "", str(e)[:100])
+
+    workers = max(1, int(cfg.get("concurrency", 6)))
+    results = []
+    if workers == 1:
+        results = [call(x) for x in plan]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            results = list(ex.map(call, plan))
+
+    per: dict[str, list[float]] = {}
+    all_rows = []
+    for mname, c, fi, s, detail, out, err in results:
+        per.setdefault(mname, []).append(s)
+        if bandit is not None and cfg.get("bandit", True):
+            bandit.update(c.get("domain", ""), fi, s)
+        row = {"id": c["id"], "domain": c.get("domain", ""), "frame": fi,
+               "score": s, "detail": detail, "out": (out or "")[:400]}
+        if err:
+            row["err"] = err
+        all_rows.append(row)
+
+    ind["per_model"] = {k: round(statistics.mean(v), 4) for k, v in per.items()}
+    ind["fit"] = round(statistics.mean(ind["per_model"].values()), 4) if ind["per_model"] else 0.0
+    ind["min"] = round(min(ind["per_model"].values()), 4) if ind["per_model"] else 0.0
     ind["rows"] = all_rows
     ind["done"] = True
     return ind
