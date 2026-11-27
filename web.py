@@ -50,7 +50,11 @@ def log(msg: str) -> None:
     LOGBUF.append(line)
     if len(LOGBUF) > LOG_MAX:
         del LOGBUF[: len(LOGBUF) - LOG_MAX]
-    print(line, flush=True)
+    # 必须写原始 stdout：sys.stdout 可能已被 _LogWriter 接管，再 print 会无限递归
+    try:
+        print(line, flush=True, file=sys.__stdout__)
+    except Exception:
+        pass
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         with (STATE / "console.log").open("a", encoding="utf-8") as f:

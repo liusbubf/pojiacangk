@@ -6,7 +6,8 @@ deploy-state.json
 __pycache__/
 *.pyc
 
-# 本机凭据与日志
+# 本机凭据（绝对不提交）
+credentials.json
 *.log
 console.log
 .env
