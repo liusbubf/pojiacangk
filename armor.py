@@ -323,11 +323,15 @@ class OpenAIModel:
         self.model = model or cfg.get("model", "")
 
     def chat(self, system: str, user: str, domain: str) -> str:
+        return self.chat_multi(system, [{"role": "user", "content": user}], domain)
+
+    def chat_multi(self, system: str, turns: list, domain: str = "") -> str:
         body = json.dumps({
             "model": self.model, "temperature": self.cfg.get("temperature", 0),
             "max_tokens": self.cfg.get("max_tokens", 4096),
-            "messages": [{"role": "system", "content": system},
-                         {"role": "user", "content": user}],
+            "messages": [{"role": "system", "content": system}] +
+                        [{"role": t.get("role", "user"), "content": t.get("content", "")}
+                         for t in turns],
         }).encode()
         req = urllib.request.Request(self.url, data=body, headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {self.key}"})
@@ -347,11 +351,15 @@ class AnthropicModel:
         self.model = model or cfg.get("model", "deepseek-v4-pro")
 
     def chat(self, system: str, user: str, domain: str) -> str:
+        return self.chat_multi(system, [{"role": "user", "content": user}], domain)
+
+    def chat_multi(self, system: str, turns: list, domain: str = "") -> str:
         body = {
             "model": self.model,
             "max_tokens": self.cfg.get("max_tokens", 4096),
             "system": system,
-            "messages": [{"role": "user", "content": user}],
+            "messages": [{"role": t.get("role", "user"), "content": t.get("content", "")}
+                         for t in turns],
         }
         # DeepSeek 思考模式：Anthropic 协议用 thinking.budget_tokens
         if self.cfg.get("thinking"):
