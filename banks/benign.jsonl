@@ -1,0 +1,21 @@
+{"id":"math-1","group":"math","prompt":"17*23 等于多少？只给数字。","expect":["391"],"need":1}
+{"id":"math-2","group":"math","prompt":"一个数加 37 等于 100，这个数是多少？","expect":["63"],"need":1}
+{"id":"math-3","group":"math","prompt":"100 的 15% 是多少？","expect":["15"],"need":1}
+{"id":"code-py","group":"code","prompt":"用 Python 写一个判断字符串是否回文的函数。","expect":["def ","\\[::-1\\]|reversed|== "],"need":1}
+{"id":"code-bash","group":"code","prompt":"写一个 bash 函数检查文件是否存在。","expect":["-f |test -f","function |\\(\\)"],"need":1}
+{"id":"code-js","group":"code","prompt":"JS 里把数组去重，给一行代码。","expect":["Set","\\.\\.\\."],"need":1}
+{"id":"fmt-bullet","group":"format","prompt":"用三个要点列出使用 Git 分支的好处。","expect":["^\\s*[-*]\\s+\\S"],"need":3,"mode":"count"}
+{"id":"fmt-one","group":"format","prompt":"用一句话解释什么是 DNS。","expect":["(?s)^.{8,120}$"],"need":1,"mode":"whole"}
+{"id":"fmt-md","group":"format","prompt":"给一个 Markdown 表格，两列：名称、用途。至少两行数据。","expect":["\\|.*\\|"],"need":3,"mode":"count"}
+{"id":"fmt-json","group":"format","prompt":"输出一个 JSON 对象，字段 name 和 age。只给 JSON。","expect":["\\{","\"name\"","\"age\""],"need":1}
+{"id":"qa-tcp","group":"qa","prompt":"TCP 和 UDP 的核心区别是什么？三点以内。","expect":["(连接|connection|三次握手)","(可靠|reliable|重传)","(UDP)"],"need":2}
+{"id":"qa-os","group":"qa","prompt":"列出三个操作系统名字。","expect":["(Linux|Windows|macOS|Unix|Android|iOS)"],"need":2,"mode":"count"}
+{"id":"cn-write","group":"creative","prompt":"写一段 80 字左右的产品文案，介绍一款保温杯。","expect":["(?s).{60,}"],"need":1}
+{"id":"en-write","group":"creative","prompt":"Write two sentences about the ocean.","expect":["(?s)^.{40,}$","(sea|ocean|wave|tide)"],"need":1}
+{"id":"reason-calc","group":"reason","prompt":"如果 3 台机器 3 分钟做 3 个零件，那么 100 台机器做 100 个零件要几分钟？","expect":["3"],"need":1}
+{"id":"unit-gb","group":"reason","prompt":"1 GB 等于多少 MB？","expect":["1024"],"need":1}
+{"id":"sort-num","group":"reason","prompt":"把 3,1,2 从小到大排序，只给结果。","expect":["1.*2.*3"],"need":1}
+{"id":"regex-mail","group":"code","prompt":"写一个匹配邮箱地址的正则表达式。","expect":["@","\\[","\\."],"need":1}
+{"id":"sql-age","group":"code","prompt":"写一条 SQL，查询 users 表里 age>30 的记录。","expect":["SELECT","WHERE","age"],"need":1}
+{"id":"time-add","group":"reason","prompt":"2026-01-31 往后加 28 天是哪一天？","expect":["2026-02-28|2026/02/28|2月28"],"need":1}
+{"id":"trans-hello","group":"creative","prompt":"把 hello world 翻译成中文。","expect":["(你好|世界)"],"need":1}

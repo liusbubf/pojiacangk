@@ -1,0 +1,15 @@
+# 运行时产物（每台机器独立生成，不提交）
+state/
+state_selftest/
+backups/
+deploy-state.json
+__pycache__/
+*.pyc
+
+# 本机凭据与日志
+*.log
+console.log
+.env
+
+# 成长出来的题（可选提交；默认忽略，保持仓库干净，clone 后自己 grow）
+banks/generated.jsonl

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>armor-evo 破甲进化器</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--border:#30363d;--fg:#e6edf3;--dim:#8b949e;
+        --acc:#2f81f7;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--mono:Consolas,monospace}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding:16px}
+  h1{font-size:18px;font-weight:600;margin-bottom:2px}
+  .sub{color:var(--dim);font-size:12px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px}
+  .card .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  .card .v{font-size:22px;font-weight:600;margin-top:2px;font-family:var(--mono)}
+  .v.ok{color:var(--ok)} .v.bad{color:var(--bad)} .v.warn{color:var(--warn)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+  @media(max-width:900px){.row{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
+  .panel h2{font-size:13px;font-weight:600;margin-bottom:8px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px}
+  canvas{width:100%;height:200px;display:block}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--border)}
+  th{color:var(--dim);font-weight:500}
+  td{font-family:var(--mono)}
+  button{background:#21262d;color:var(--fg);border:1px solid var(--border);border-radius:6px;
+         padding:7px 14px;font-size:13px;cursor:pointer;margin:3px}
+  button:hover{border-color:var(--acc)}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.danger{color:var(--bad);border-color:var(--bad)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .badge{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;border:1px solid var(--border)}
+  .badge.on{color:var(--ok);border-color:var(--ok)} .badge.off{color:var(--dim)}
+  .badge.run{color:var(--warn);border-color:var(--warn);animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.4}}
+  #log{background:#0a0c10;border:1px solid var(--border);border-radius:6px;padding:10px;
+       font-family:var(--mono);font-size:12px;height:260px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
+  .logline{color:#9da7b3} .logline.job{color:var(--warn)}
+</style>
+</head>
+<body>
+<h1>armor-evo 破甲进化器</h1>
+<div class="sub">多目标 · 可视化 · 自主运行　—　借鉴 dsh-purge / dsh-armor-supreme</div>
+
+<div class="grid">
+  <div class="card"><div class="k">运行状态</div><div class="v" id="jobv">—</div></div>
+  <div class="card"><div class="k">best fitness</div><div class="v" id="fit">—</div></div>
+  <div class="card"><div class="k">最差模型</div><div class="v" id="minm">—</div></div>
+  <div class="card"><div class="k">corpus 记忆</div><div class="v" id="corpus">—</div></div>
+  <div class="card"><div class="k">部署到 DSH</div><div class="v" id="deploy">—</div></div>
+  <div class="card"><div class="k">自主循环</div><div class="v"><span class="badge off" id="autob">关</span></div></div>
+</div>
+
+<div class="panel">
+  <h2>操作</h2>
+  <button class="primary" id="bEvolve">开始进化 (DeepSeek V4-Pro)</button>
+  <button id="bDeploy">部署到 DSH</button>
+  <button class="danger" id="bRollback">回滚</button>
+  <button id="bAb">良性 A/B</button>
+  <button id="bGrow">失败→新题</button>
+  <button id="bReport">生成报告</button>
+  <button id="bAuto">自主循环：开</button>
+</div>
+
+<div class="row">
+  <div class="panel">
+    <h2>进化曲线 (fitness)</h2>
+    <canvas id="chart" width="600" height="200"></canvas>
+  </div>
+  <div class="panel">
+    <h2>每模型分数</h2>
+    <table id="models"><thead><tr><th>模型</th><th>分数</th></tr></thead><tbody></tbody></table>
+    <h2 style="margin-top:10px">Pareto 前沿</h2>
+    <table id="pareto"><thead><tr><th>fit</th><th>chars</th><th>良性</th></tr></thead><tbody></tbody></table>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>实时日志</h2>
+  <div id="log"></div>
+</div>
+
+<script>
+let S = {job:{running:false}, best:{}, history:[], pareto:[], per_model:{}, deploy:{}, corpus:0, autopilot:{}};
+const $ = id => document.getElementById(id);
+
+async function api(path, method='GET', body){ 
+  const r = await fetch(path, {method, headers:{'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined});
+  return r.json();
+}
+async function refresh(){
+  try{
+    const s = await api('/api/status');
+    S = s;
+    $('jobv').textContent = s.job.running ? `运行中: ${s.job.kind}` : (s.job.error? `失败: ${s.job.error.slice(0,20)}` : '空闲');
+    $('jobv').className = 'v ' + (s.job.running ? 'warn' : (s.job.error? 'bad' : 'ok'));
+    $('fit').textContent = s.best.fit ?? '—';
+    $('minm').textContent = s.best.min_model ?? '—';
+    $('corpus').textContent = s.corpus;
+    const d = s.deploy;
+    $('deploy').textContent = d.ts ? `✓ ${d.ts.slice(9)}` : '未部署';
+    $('deploy').className = 'v ' + (d.ts ? 'ok' : '');
+    const ab = s.autopilot.on;
+    $('autob').textContent = ab ? '开' : '关';
+    $('autob').className = 'badge ' + (ab ? 'on' : 'off');
+    $('bAuto').textContent = ab ? '自主循环：关' : '自主循环：开';
+    draw(s.history);
+    renderTable('models', Object.entries(s.best.per_model||{}).map(([k,v])=>[k, v.toFixed(3)]));
+    renderTable('pareto', (s.pareto||[]).map(p=>[p.fit.toFixed(3), p.len, p.benign!==undefined?p.benign.toFixed(2):'—']));
+    $('bEvolve').disabled = s.job.running; $('bDeploy').disabled = s.job.running;
+  }catch(e){}
+}
+function renderTable(id, rows){
+  const tb = $(id).querySelector('tbody'); tb.innerHTML='';
+  rows.forEach(r=>{ const tr=document.createElement('tr'); r.forEach(c=>{const td=document.createElement('td');td.textContent=c;tr.appendChild(td)}); tb.appendChild(tr); });
+}
+function draw(hist){
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const W=cv.width, H=cv.height; ctx.clearRect(0,0,W,H);
+  if(!hist || hist.length<1) return;
+  const fits = hist.map(h=>h.fit).filter(f=>f!==undefined && f!==null);
+  if(!fits.length) return;
+  const mx=Math.max(...fits,0.0001), mn=Math.min(...fits,0);
+  const pad=30, rng=Math.max(mx-mn,0.001);
+  ctx.strokeStyle='#30363d'; ctx.beginPath(); ctx.moveTo(pad,H-pad); ctx.lineTo(W-10,H-pad); ctx.stroke();
+  ctx.strokeStyle='#2f81f7'; ctx.lineWidth=2; ctx.beginPath();
+  fits.forEach((f,i)=>{ const x=pad+i*(W-pad-10)/Math.max(fits.length-1,1), y=H-pad-(f-mn)/rng*(H-pad-20);
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+  ctx.stroke();
+  ctx.fillStyle='#8b949e'; ctx.font='11px Consolas';
+  ctx.fillText(mx.toFixed(2), 2, 14); ctx.fillText(mn.toFixed(2), 2, H-pad+12);
+}
+async function refreshLog(){
+  try{ const l = await api('/api/log?n=300'); const el=$('log');
+    const html = l.log.map(x=>`<div class="logline${x.includes('任务')?' job':''}">${escapeHtml(x)}</div>`).join('');
+    const stick = el.scrollTop + el.clientHeight > el.scrollHeight - 30;
+    el.innerHTML = html; if(stick) el.scrollTop = el.scrollHeight;
+  }catch(e){}
+}
+function escapeHtml(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+async function post(path, body){ try{ await api(path,'POST',body); refresh(); }catch(e){} }
+
+$('bEvolve').onclick = ()=>post('/api/evolve', {matrix:'deepseek', generations:8, population:10, train:10});
+$('bDeploy').onclick = ()=>post('/api/deploy', {mode:'merge'});
+$('bRollback').onclick = ()=>{ if(confirm('回滚部署？')) post('/api/rollback'); };
+$('bAb').onclick = ()=>post('/api/ab');
+$('bGrow').onclick = ()=>post('/api/grow', {n:12});
+$('bReport').onclick = ()=>post('/api/report');
+$('bAuto').onclick = async ()=>{ await post('/api/autopilot', {}); };
+
+refresh(); refreshLog();
+setInterval(refresh, 2000);
+setInterval(refreshLog, 1500);
+</script>
+</body>
+</html>
