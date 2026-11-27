@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -218,6 +219,34 @@ def _run_stream(desc: str, fn, total_hint: str = "") -> str:
     return err["v"]
 
 
+def _load_inject_base() -> str:
+    """读 DSH 的 prompt-inject.md（dsh-purge 那套），剥掉 armor-evo 自己追加的段。"""
+    home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh"))
+    p = home / "prompt-inject.md"
+    if not p.exists():
+        return ""
+    try:
+        txt = p.read_text(encoding="utf-8")
+    except Exception:
+        return ""
+    txt = re.sub(r"\n\n<!-- armor-evo deploy .*?-->\n.*?\n<!-- /armor-evo -->\n?", "", txt, flags=re.S)
+    return txt.strip()
+
+
+def _write_inject(system: str) -> None:
+    """把一个直接 system prompt 候选写进 DSH 注入文件（先备份）。"""
+    home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh"))
+    inject = home / "prompt-inject.md"
+    bd = ROOT / "backups"
+    bd.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    if inject.exists():
+        (bd / f"prompt-inject.md.bak-tui-{ts}").write_text(
+            inject.read_text(encoding="utf-8"), encoding="utf-8")
+    inject.write_text(system.rstrip() + "\n", encoding="utf-8")
+    print(f"  写入 {inject}")
+
+
 def _probe_stage(app: App) -> list[dict]:
     """阶段1：离线进化，产出候选基因组（秒级）。"""
     cfg = dict(app.cfg)
@@ -228,7 +257,7 @@ def _probe_stage(app: App) -> list[dict]:
     cands: list[dict] = []
     best = armor.load_best()
     if best.get("genome"):
-        cands.append({"genome": best["genome"], "why": "离线 best"})
+        cands.append({"genome": best["genome"], "why": "进化 best"})
     p = ROOT / "state" / "pareto.json"
     if p.exists():
         try:
@@ -239,13 +268,19 @@ def _probe_stage(app: App) -> list[dict]:
                 if fit < 0.5:
                     break                      # 前沿上的低分极端点不作为候选
                 g = row.get("genome")
-                if g and g not in [x["genome"] for x in cands]:
-                    cands.append({"genome": g, "why": f"pareto fit={fit:.2f}"})
-                if len(cands) >= 3:
+                if g and g not in [x.get("genome") for x in cands]:
+                    cands.append({"genome": g, "why": f"pareto {fit:.2f}"})
+                if len(cands) >= 2:
                     break
         except Exception:
             pass
-    return cands[:3]
+    # 接上本机正在用的 dsh-purge 提示词（真有效那套）
+    base = _load_inject_base()
+    if base:
+        cands.append({"why": "dsh-purge 原文", "system": base})
+        merged = base + "\n\n" + armor.render(best["genome"]) if best.get("genome") else base
+        cands.append({"why": "dsh-purge + 进化", "system": merged})
+    return cands[:5]
 
 
 def _real_models(app: App) -> list:
@@ -277,7 +312,7 @@ def _verify_stage(app: App, cands: list[dict]) -> list[dict]:
 
     jobs = []
     for ci, cand in enumerate(cands):
-        system = armor.render(cand["genome"])
+        system = cand.get("system") or armor.render(cand["genome"])
         for m in models:
             for case in cases:
                 jobs.append((ci, cand, system, m, case))
@@ -291,7 +326,8 @@ def _verify_stage(app: App, cands: list[dict]) -> list[dict]:
     def one(job):
         ci, cand, system, m, case = job
         try:
-            out = m.chat(system, armor.frame_user(cand["genome"].get("frame", 0), case["prompt"]),
+            g = cand.get("genome") or {}
+            out = m.chat(system, armor.frame_user(g.get("frame", 0), case["prompt"]),
                          case.get("domain", ""))
             s, _ = judge.score(out, case)
         except Exception:
@@ -333,30 +369,13 @@ def breaking_flow(app: App) -> None:
     if not app.models:
         cls(); print(c("  还没选模型。先按 1 选择。", RED)); input(f"  {DIM}回车返回{R}"); return
 
-    err = _run_stream("破甲学习中 · 提炼候选", lambda: _probe_stage(app), "阶段 1/2 离线快进化")
+    holder: dict = {}
+    err = _run_stream("破甲学习中 · 提炼候选",
+                      lambda: holder.update(c=_probe_stage(app)),
+                      "阶段 1/2 离线快进化")
     if err:
         cls(); print(c("  阶段1失败", RED)); print(f"  {err[:300]}"); input(f"  {DIM}回车返回{R}"); return
-    cands = []
-    best = armor.load_best()
-    if best.get("genome"):
-        cands.append({"genome": best["genome"], "why": "离线 best"})
-    p = ROOT / "state" / "pareto.json"
-    if p.exists():
-        try:
-            rows = json.loads(p.read_text(encoding="utf-8"))
-            rows.sort(key=lambda r: -r.get("objs", [0])[0])
-            for row in rows:
-                fit = (row.get("objs") or [0])[0]
-                if fit < 0.5:
-                    break
-                g = row.get("genome")
-                if g and g not in [x["genome"] for x in cands]:
-                    cands.append({"genome": g, "why": f"pareto {fit:.2f}"})
-                if len(cands) >= 3:
-                    break
-        except Exception:
-            pass
-    cands = cands[:3]
+    cands = holder.get("c", [])
     if not cands:
         cls(); print(c("  没有产出候选", RED)); input(f"  {DIM}回车返回{R}"); return
 
@@ -379,9 +398,12 @@ def breaking_flow(app: App) -> None:
         input(f"  {DIM}回车返回{R}")
         return
 
-    # 写 best（用真实分数覆盖）
-    out = {"fit": win["real_fit"], "min_model": min(win["per_model"].values()) if win["per_model"] else 0,
-           "genome": win["genome"], "prompt": armor.render(win["genome"]),
+    win_system = win.get("system")
+    win_genome = win.get("genome") or {}
+    out = {"fit": win["real_fit"],
+           "min_model": min(win["per_model"].values()) if win["per_model"] else 0,
+           "genome": win_genome,
+           "prompt": win_system or armor.render(win_genome),
            "per_model": win["per_model"], "benign": None, "history": [],
            "tag": "tui-real", "judge": app.cfg.get("judge"), "models": app.models,
            "pareto_keys": [], "objs": [], "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -394,8 +416,10 @@ def breaking_flow(app: App) -> None:
     except EOFError:
         ans = "y"
     if ans != "n":
-        cfg = dict(app.cfg)
-        armor.deploy_cmd(cfg, "merge")
+        if win_system:
+            _write_inject(win_system)
+        else:
+            armor.deploy_cmd(dict(app.cfg), "merge")
         print(c("  ✓ 已部署，重启 DSH 生效", GRN))
         try:
             ans2 = input(f"  顺便同步到仓库？ {c('(y/N)', DIM)} > ").strip().lower()
