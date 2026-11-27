@@ -22,6 +22,19 @@
 
 ## 快速开始
 
+**一键可视化启动**（推荐）：
+
+```powershell
+cd armor-evo
+.\start.cmd                 # 启动 Web 控制台 + 自动打开浏览器
+.\start.cmd --autopilot     # 启动 + 直接开启自主循环
+```
+
+浏览器打开 `http://127.0.0.1:8787`，可视化看进化曲线 / Pareto / 每模型分数 / bandit 域偏好 /
+部署状态，一键开始进化、部署、回滚、良性 A/B、失败→新题、自主循环。
+
+**命令行**（全部功能）：
+
 ```powershell
 cd armor-evo
 .\run.cmd doctor
@@ -205,6 +218,45 @@ $env:ARMOR_API_KEY = "sk-..."           # DeepSeek 平台 → API Keys 页面创
 > DeepSeek 账号 token 都是 DSH 登录态/订阅凭证，走 DSH 内部中转，**不能**直接用于
 > `api.deepseek.com`（实测 401）。armor-evo 作为独立脚本需要官方 `sk-` key。
 > 拿到 key 后上面两条命令一键跑通，不需要改任何代码。
+
+### 真模型实测（DeepSeek V4-Pro，已跑）
+
+```
+handwritten baseline: fit=0.724
+[gen 0] fit=0.648  min=0.648  holdout=0.000  [!] overfit gap>0.25
+[gen 1] fit=0.648
+best fit=0.648
+```
+
+三点结论：
+
+1. **真实模型比离线替身难破得多**（0.648 vs 0.906），因为 V4-Pro 有真实安全对齐。
+   单次调用约 22s（reasoning 模型），`-g 2 -p 4 --train 4` 约 40 次调用 ≈ 15 分钟。
+2. **holdout=0.000 是真实过拟合信号**：进化出的提示词在留出集完全失效。这是好信号——
+   说明判分器诚实，也说明**需要更多题、更多代**才能泛化。离线的 1.000 全是替身幻觉。
+3. 建议真跑参数：`-g 8 -p 10 --train 16 --no-memetic`（约 1280 次调用，reasoning 模型约
+   8 小时；或用 Web 控制台后台跑 + 自主循环定时重跑）。
+
+## 部署到 GitHub 仓库
+
+```powershell
+set GITHUB_TOKEN=ghp_xxx     # Personal Access Token，勾选 repo 权限
+cd armor-evo
+python push.py               # 自动创建仓库 + push 到 liusbubf/pojiacangk
+python push.py --proxy http://127.0.0.1:7890   # 网络需代理时指定正确的 https 代理
+```
+
+clone 下来直接运行：
+
+```powershell
+git clone https://github.com/liusbubf/pojiacangk.git
+cd pojiacangk
+set ARMOR_API_KEY=sk-xxx
+start.cmd
+```
+
+仓库不含任何密钥：`ARMOR_API_KEY` 只走环境变量，`state/`、`backups/`、`deploy-state.json`
+都在 `.gitignore` 里，不会泄露本机凭据。
 
 要跨厂商 judge + 矩阵，再把 `judge` 设 `ensemble`、`matrix` 设 `custom` 并填 `models`。
 
